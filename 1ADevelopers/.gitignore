@@ -16,3 +16,6 @@ __pycache__/
 
 # Ignorar node_modules en cualquier nivel (doble seguridad)
 node_modules/
+
+# Ignorar archivos generados
+staticfiles/
