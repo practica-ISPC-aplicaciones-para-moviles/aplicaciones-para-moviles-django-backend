@@ -1,0 +1,168 @@
+import logging
+from django.shortcuts import get_object_or_404
+from rest_framework import status
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from rest_framework_simplejwt.tokens import AccessToken
+
+from .models import CategoriaEspecie, Especie, ImagenEspecie
+from .serializers import CategoriaSerializer, EspecieSerializer, ImagenEspecieSerializer
+from usuarios.models import Usuario
+
+logger = logging.getLogger('seguridad')
+ID_ROL_ADMIN = 1
+
+def obtener_usuario_desde_token(request):
+    """Método de soporte para compatibilidad o extracción explícita."""
+    auth_header = request.headers.get('Authorization', '')
+    if auth_header.startswith('Bearer '):
+        raw_token = auth_header.split(' ')[1]
+        try:
+            access_token = AccessToken(raw_token)
+            user_id = access_token.get('user_id')
+            return Usuario.objects.get(id=user_id)
+        except Exception:
+            return None
+    return None
+
+class Categorias(APIView):
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [AllowAny()]
+        return [IsAuthenticated()]
+    
+    def get(self, request):
+        categorias = CategoriaEspecie.objects.all()
+        serializer = CategoriaSerializer(categorias, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+    
+    def post(self, request):
+        serializer = CategoriaSerializer(data=request.data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+    def put(self, request, pk):
+        categoria = get_object_or_404(CategoriaEspecie, pk=pk)
+        serializer = CategoriaSerializer (categoria, data=request.data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data, status=status.HTTP_200_OK)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+    def delete(self, request, pk):
+        categoria = get_object_or_404(CategoriaEspecie, pk=pk)
+        categoria.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+    
+
+class EspecieListarCrear(APIView):
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [AllowAny()]
+        return [IsAuthenticated()]
+
+    def get(self, request):
+        especies = Especie.objects.all()
+        serializer = EspecieSerializer(especies, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+    
+    def post(self, request):
+        serializer = EspecieSerializer(data=request.data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+class EspecieDetalle(APIView):
+    def get_permissions(self):
+            if self.request.method == 'GET':
+                return [AllowAny()]
+            return [IsAuthenticated()]
+
+    def _obtener_especie_permitida(self, request, pk, require_ownership=False):
+        especie = get_object_or_404(Especie, pk=pk)
+        
+        if require_ownership or request.method in ['PUT', 'DELETE']:
+            usuario_logueado = request.user if hasattr(request, 'user') and request.user.is_authenticated else obtener_usuario_desde_token(request)
+
+            if not usuario_logueado:
+                raise PermissionDenied("Debe estar autenticado para acceder a esta ficha.")
+
+            es_admin = getattr(usuario_logueado, 'rol_id', None) == ID_ROL_ADMIN or (
+                hasattr(usuario_logueado, 'rol') and getattr(usuario_logueado.rol, 'id', None) == ID_ROL_ADMIN
+            )
+            es_dueno = especie.usuario_id == usuario_logueado.id
+
+            if not (es_admin or es_dueno):
+                logger.warning(f"Acceso denegado: Usuario ID {usuario_logueado.id} intento acceder a la ficha {pk} propiedad de ID {especie.usuario_id}")
+                raise PermissionDenied("Acceso denegado: No tiene permisos para consultar o modificar esta ficha de planta.")
+
+        return especie
+
+    def get(self, request, pk):
+        referer = request.META.get('HTTP_REFERER', '')
+        es_consulta_docente = '/docentes/' in referer or '/admin/' in referer or request.query_params.get('es_edicion') == 'true'
+        
+        especie = self._obtener_especie_permitida(request, pk, require_ownership=es_consulta_docente)
+        serializer = EspecieSerializer(especie)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+    
+    def put(self, request, pk):
+        especie = self._obtener_especie_permitida(request, pk, require_ownership=True)
+        serializer = EspecieSerializer(especie, data=request.data, partial=True)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data, status=status.HTTP_200_OK)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+    def delete(self, request, pk):
+        especie = self._obtener_especie_permitida(request, pk, require_ownership=True)
+        especie.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ImagenEspecie(APIView):
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [AllowAny()]
+        return [IsAuthenticated()]
+
+    def get(self, request):
+        imagenes = ImagenEspecie.objects.all()
+        serializer = ImagenEspecieSerializer(imagenes, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+    
+    def post(self, request):
+        serializer = ImagenEspecieSerializer(data=request.data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+    def put(self, request, pk):
+        imagen = get_object_or_404(ImagenEspecie, pk=pk)
+        serializer = ImagenEspecieSerializer(imagen, data=request.data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data, status=status.HTTP_200_OK)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+    def delete(self, request, pk):
+        imagen = get_object_or_404(ImagenEspecie, pk=pk)
+        imagen.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class MisEspeciesListar(APIView):
+    permission_classes = [IsAuthenticated]
+    
+    def get(self, request):
+        usuario_logueado = request.user
+        especies = Especie.objects.filter(usuario=usuario_logueado)
+        serializer = EspecieSerializer(especies, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
