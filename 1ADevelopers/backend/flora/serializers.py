@@ -39,7 +39,7 @@ class EspecieSerializer(serializers.ModelSerializer):
         instance.save()
 
         imagenes_data = validated_data.get('imagenes')
-        if imagenes_data is not None:
+        if imagenes_data:
             instance.imagenes.all().delete()
             for img in imagenes_data:
                 ImagenEspecie.objects.create(especie=instance, **img)
