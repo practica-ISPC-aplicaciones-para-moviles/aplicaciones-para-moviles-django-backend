@@ -107,7 +107,7 @@ class UsuarioDetalle(APIView):
     def delete(self, request, pk):
         usuario = self._obtener_usuario_permitido(request, pk, solo_admin=True)
         usuario.delete()
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        return Response(status=status.HTTP_204_NO_CONTENT) 
     
 
 class CustomTokenObtainPairView(TokenObtainPairView):
